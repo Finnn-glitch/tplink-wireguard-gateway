@@ -1,0 +1,63 @@
+#!/bin/sh
+# GET  ?action=status|getconfig
+# POST action=save (config_b64, ipv4_only, killswitch) | up | down
+
+# --- session gate (IP or token), read live from UCI like the native CGIs ---
+A_IP=$(uci get webserver_var.session.authed_ip 2>/dev/null)
+A_TOK=$(uci get webserver_var.session.token 2>/dev/null)
+C_TOK=$(printf '%s' "$HTTP_COOKIE" | sed -n 's/.*tpweb_token=\([^;]*\).*/\1/p')
+ok=0
+[ -n "$A_IP" ] && [ "$A_IP" != "0.0.0.0" ] && [ "$REMOTE_ADDR" = "$A_IP" ] && ok=1
+[ -n "$A_TOK" ] && [ "$A_TOK" != "0" ] && [ "$C_TOK" = "$A_TOK" ] && ok=1
+if [ "$ok" != 1 ]; then
+  printf 'Status: 403 Forbidden\r\nContent-Type: application/json\r\n\r\n{"error":"not authorized"}'
+  exit 0
+fi
+
+D=/data/wg-portal; SDIR="$D/scripts"
+. "$SDIR/wg-lib.sh"
+
+sj() { printf 'Content-Type: application/json\r\n\r\n'; }
+st() { printf 'Content-Type: text/plain\r\n\r\n'; }
+urldecode() { printf '%b' "$(printf '%s' "$1" | sed 's/%/\\x/g')"; }
+field() { echo "$2" | tr '&' '\n' | grep -E "^$1=" | head -1 | cut -d= -f2-; }
+
+METHOD="${REQUEST_METHOD:-GET}"
+ACTION=$(echo "$QUERY_STRING" | tr '&' '\n' | grep -E '^action=' | head -1 | cut -d= -f2-)
+BODY=""
+if [ "$METHOD" = "POST" ]; then
+  BODY=$(head -c "${CONTENT_LENGTH:-0}")
+  [ -z "$ACTION" ] && ACTION=$(field action "$BODY")
+fi
+
+# apply the tunnel to match the desired (enabled) state
+apply() {
+  if [ "$(get_setting enabled 0)" = 1 ] && [ -f "$CONF" ]; then
+    sh "$SDIR/wg-up.sh" > "$STATE_DIR/apply.log" 2>&1
+  else
+    sh "$SDIR/wg-down.sh" > "$STATE_DIR/apply.log" 2>&1
+  fi
+}
+
+case "$ACTION" in
+  status)
+    sj; sh "$SDIR/wg-status.sh" ;;
+  getconfig)
+    st; [ -f "$CONF" ] && cat "$CONF" || echo "" ;;
+  save)
+    raw=$(field config_b64 "$BODY")
+    if [ -n "$raw" ]; then
+      mkdir -p "$WG_DIR"; urldecode "$raw" | base64 -d > "$CONF" 2>/dev/null; chmod 600 "$CONF"
+    fi
+    ks=$(field killswitch "$BODY"); [ -n "$ks" ] && set_setting killswitch "$ks"
+    v4=$(field ipv4_only "$BODY"); [ -n "$v4" ] && set_setting ipv4_only "$v4"
+    # apply on save if the tunnel is enabled (reflect new config/settings now)
+    [ "$(get_setting enabled 0)" = 1 ] && apply
+    sj; sh "$SDIR/wg-status.sh" ;;
+  up)
+    set_setting enabled 1; apply; sj; sh "$SDIR/wg-status.sh" ;;
+  down)
+    set_setting enabled 0; apply; sj; sh "$SDIR/wg-status.sh" ;;
+  *)
+    printf 'Status: 400 Bad Request\r\n'; sj; printf '{"error":"unknown action"}' ;;
+esac

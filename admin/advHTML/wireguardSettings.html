@@ -1,0 +1,23 @@
+<div class="section">
+    <div class="section-header">
+        <span id="wgSettingsTitle">WireGuard Settings</span>
+    </div>
+    <div class="section-content">
+        <div id="wgSwitches" style="visibility:hidden">
+            <div class="content-group">
+                <label class="content-label" for="wgIpv4">Force IPv4 (disable IPv6)</label>
+                <input id="wgIpv4" type="checkbox"/>
+                <span class="tipsSpan">Use if your server is reachable only over IPv4.</span>
+            </div>
+            <div class="content-group">
+                <label class="content-label" for="wgKill">Kill-switch</label>
+                <input id="wgKill" type="checkbox"/>
+                <span class="tipsSpan">Block clients if the tunnel drops (full-tunnel only).</span>
+            </div>
+        </div>
+        <div class="content-action">
+            <button class="btn btn-success" id="wgSaveSettings">Save</button>
+            <span id="wgSettingsMsg" style="margin-left:12px;color:#17a2b8"></span>
+        </div>
+    </div>
+</div>
